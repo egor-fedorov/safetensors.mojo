@@ -4,8 +4,10 @@ from std.builtin.sort import sort
 from std.os import listdir, mkdir, remove, stat, symlink
 from std.os.path import isdir, islink
 from std.pathlib import Path
-from std.tempfile import NamedTemporaryFile, TemporaryDirectory
+from std.tempfile import NamedTemporaryFile
 from std.testing import TestSuite, assert_equal, assert_true
+
+from temp_support import TestDirectory
 
 from safetensors import (
     SafeDType,
@@ -265,49 +267,41 @@ def test_missing_parent_is_typed_io_error() raises:
 
 
 def test_failed_rename_cleans_temporary_sibling() raises:
-    var entries = List[String]()
-    var io_error = False
-    var kept_directory = False
-    with TemporaryDirectory() as parent:
+    with TestDirectory() as parent:
         var destination = parent + "/occupied"
         mkdir(destination)
+        var raised = False
         try:
             save_safetensors(destination, List[SafeTensorData]())
         except error:
-            io_error = error.kind == SafeTensorErrorKind.IO_ERROR
-        kept_directory = isdir(destination)
-        entries = listdir(parent)
-    assert_true(io_error)
-    assert_true(kept_directory)
-    assert_equal(entries, [String("occupied")])
+            raised = True
+            assert_equal(error.kind, SafeTensorErrorKind.IO_ERROR)
+        assert_true(raised)
+        assert_true(isdir(destination))
+        assert_equal(listdir(parent), [String("occupied")])
 
 
 def test_writer_rejects_an_embedded_nul_in_destination() raises:
-    var io_error = False
-    var clean = False
-    with TemporaryDirectory() as parent:
+    with TestDirectory() as parent:
+        var raised = False
         try:
             save_safetensors(parent + "/bad\x00name", List[SafeTensorData]())
         except error:
-            io_error = error.kind == SafeTensorErrorKind.IO_ERROR
-        clean = len(listdir(parent)) == 0
-    assert_true(io_error)
-    assert_true(clean)
+            raised = True
+            assert_equal(error.kind, SafeTensorErrorKind.IO_ERROR)
+        assert_true(raised)
+        assert_equal(len(listdir(parent)), 0)
 
 
 def test_writer_round_trips_a_255_byte_basename() raises:
     var suffix = String(".safetensors")
     var name = String("x") * (255 - suffix.byte_length()) + suffix
-    var entries = List[String]()
-    var payload = List[UInt8]()
-    with TemporaryDirectory() as parent:
+    with TestDirectory() as parent:
         var destination = parent + "/" + name
         save_safetensors(destination, _canonical_tensors())
         var reader = open_safetensors(destination)
-        payload = reader.load_tensor("alpha_u8")
-        entries = listdir(parent)
-    assert_equal(payload, [UInt8(0), 1, 0xFF])
-    assert_equal(entries, [name])
+        assert_equal(reader.load_tensor("alpha_u8"), [UInt8(0), 1, 0xFF])
+        assert_equal(listdir(parent), [name])
 
 
 def main() raises:

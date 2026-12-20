@@ -4,8 +4,9 @@ from std.ffi import c_int, external_call
 from std.os import listdir, makedirs, remove, stat
 from std.pathlib import Path
 from std.sys import CompilationTarget
-from std.tempfile import TemporaryDirectory
 from std.testing import TestSuite, assert_equal, assert_false, assert_true
+
+from temp_support import TestDirectory
 
 from safetensors import (
     SafeDType,
@@ -344,8 +345,21 @@ def test_configured_limits_and_empty_explicit_list() raises:
     assert_true(raised)
 
 
+def test_directory_propagates_assertions_after_cleanup() raises:
+    var path = String()
+    var caught = False
+    try:
+        with TestDirectory() as temporary:
+            path = temporary
+            assert_true(False, "directory assertion sentinel")
+    except error:
+        caught = "directory assertion sentinel" in String(error)
+    assert_true(caught)
+    assert_false(Path(path).exists())
+
+
 def test_unique_shard_limit_precedes_missing_shard_io() raises:
-    with TemporaryDirectory() as temporary:
+    with TestDirectory() as temporary:
         var index_path = temporary + "/model.safetensors.index.json"
         var document = String(
             '{"weight_map":{"a":"missing-a.safetensors",'
@@ -363,7 +377,7 @@ def test_unique_shard_limit_precedes_missing_shard_io() raises:
 
 
 def test_public_shard_limit_is_forwarded_to_index_parser() raises:
-    with TemporaryDirectory() as temporary:
+    with TestDirectory() as temporary:
         var index_path = temporary + "/model.safetensors.index.json"
         var document = _missing_shard_index(257)
         Path(index_path).write_bytes(List(document.as_bytes()))
@@ -405,7 +419,7 @@ def test_single_shard_without_declared_size() raises:
 
 
 def test_buffered_switch_rejects_replaced_shard() raises:
-    with TemporaryDirectory() as temporary:
+    with TestDirectory() as temporary:
         var source = "fixtures/sharded/valid/multiple/"
         var index_path = temporary + "/model.safetensors.index.json"
         var shard_b = temporary + "/shard-b.safetensors"
@@ -428,7 +442,7 @@ def test_buffered_switch_rejects_replaced_shard() raises:
 
 
 def test_buffered_switch_rejects_grown_shard() raises:
-    with TemporaryDirectory() as temporary:
+    with TestDirectory() as temporary:
         var index_path = temporary + "/model.safetensors.index.json"
         var shard_a = temporary + "/shard-a.safetensors"
         _copy_multiple_archive(temporary)
@@ -449,7 +463,7 @@ def test_buffered_switch_rejects_grown_shard() raises:
 
 
 def test_buffered_switch_rejects_truncated_shard() raises:
-    with TemporaryDirectory() as temporary:
+    with TestDirectory() as temporary:
         var index_path = temporary + "/model.safetensors.index.json"
         var shard_a = temporary + "/shard-a.safetensors"
         _copy_multiple_archive(temporary)
@@ -468,7 +482,7 @@ def test_buffered_switch_rejects_truncated_shard() raises:
 
 
 def test_buffered_reopen_rejects_same_inode_metadata_mutation() raises:
-    with TemporaryDirectory() as temporary:
+    with TestDirectory() as temporary:
         var source = "fixtures/sharded/valid/multiple/"
         var shard = temporary + "/shard-a.safetensors"
         Path(shard).write_bytes(
@@ -514,7 +528,7 @@ def test_buffered_reader_retains_at_most_one_active_shard() raises:
 
 
 def test_buffered_index_keeps_lexical_directory_anchor_after_rename() raises:
-    with TemporaryDirectory() as temporary:
+    with TestDirectory() as temporary:
         var source = "fixtures/sharded/valid/single/"
         var archive = temporary + "/archive"
         var moved = temporary + "/moved"
@@ -533,7 +547,7 @@ def test_buffered_index_keeps_lexical_directory_anchor_after_rename() raises:
 
 
 def test_non_regular_shards_never_block_or_open() raises:
-    with TemporaryDirectory() as temporary:
+    with TestDirectory() as temporary:
         var directory_shard = temporary + "/directory.safetensors"
         makedirs(directory_shard)
         var index_path = temporary + "/model.safetensors.index.json"
