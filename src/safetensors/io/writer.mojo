@@ -1,7 +1,7 @@
 """Deterministic atomic local-file Safetensors writer."""
 
 from safetensors.errors import SafeTensorError
-from safetensors.format.checked import checked_add_u64
+from safetensors.format.checked import checked_add_u64, checked_u64_to_int
 from safetensors.format.model import SafeTensorData
 from safetensors.format.serialization import _plan_serialization
 from safetensors.io._atomic_file import _create_atomic_file
@@ -31,13 +31,14 @@ def save_safetensors(
 
     # Complete layout validation happens before the temporary file is created.
     var data_start = checked_add_u64(8, plan.header_length)
-    _ = checked_add_u64(data_start, plan.data_length)
+    _ = checked_u64_to_int(checked_add_u64(data_start, plan.data_length))
 
     var prefix = _encode_header_length(plan.header_length)
     var transaction = _create_atomic_file(path)
-    transaction.write_all(prefix)
-    transaction.write_all(plan.header)
+    transaction.write_all_at(0, prefix)
+    transaction.write_all_at(8, plan.header)
     for index in range(len(plan.tensor_indices)):
         var source_index = plan.tensor_indices[index]
-        transaction.write_all(tensors[source_index].data)
+        var offset = checked_add_u64(data_start, plan.tensors[index].begin)
+        transaction.write_all_at(offset, tensors[source_index].data)
     transaction.commit()

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+from itertools import permutations
 from pathlib import Path
+import re
 import tempfile
 import unittest
 
@@ -89,10 +91,12 @@ class SmokeTestPackageArgumentsTests(unittest.TestCase):
 
 
 class SmokeTestPackageCompilerTests(unittest.TestCase):
+    versions = ("1.0.0", "1.1.0", "1.2.0", "1.3.0")
+
     def test_compiler_version_comes_from_each_release_manifest(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             manifest = Path(directory) / "pixi.toml"
-            for version in ("1.0.0", "1.1.0", "1.2.0"):
+            for version in self.versions:
                 with self.subTest(version=version):
                     manifest.write_text(
                         "[package.run-dependencies]\n"
@@ -107,6 +111,8 @@ class SmokeTestPackageCompilerTests(unittest.TestCase):
         specifications = (
             '"1.1.*"',
             '"1.2.*"',
+            '"1.3.*"',
+            '">=1.3.0,<2.0a0"',
             '">=1.2.0,<2.0a0"',
             '">=1.0.0,<2.0a0"',
             '"==1.1.0,!=1.1.0"',
@@ -145,13 +151,13 @@ class SmokeTestPackageCompilerTests(unittest.TestCase):
                 compiler_version_from_manifest(manifest)
 
     def test_artifact_must_pin_the_manifest_compiler(self) -> None:
-        for version in ("1.0.0", "1.1.0", "1.2.0"):
+        for version in self.versions:
             with self.subTest(version=version):
                 verify_compiler_dependency(
                     {"depends": [f"mojo-compiler =={version}"]}, version
                 )
 
-        for version in ("1.1.0", "1.2.0"):
+        for version in self.versions[1:]:
             for dependencies in (
                 [],
                 ["mojo-compiler ==1.0.0"],
@@ -166,7 +172,7 @@ class SmokeTestPackageCompilerTests(unittest.TestCase):
                             {"depends": dependencies}, version
                         )
 
-        for installed, expected in (("1.1.0", "1.2.0"), ("1.2.0", "1.1.0")):
+        for installed, expected in permutations(self.versions, 2):
             with self.subTest(installed=installed, expected=expected):
                 with self.assertRaisesRegex(RuntimeError, "exact compiler"):
                     verify_compiler_dependency(
@@ -174,17 +180,14 @@ class SmokeTestPackageCompilerTests(unittest.TestCase):
                     )
 
     def test_installed_compiler_must_match_the_selected_manifest(self) -> None:
-        for version in ("1.0.0", "1.1.0", "1.2.0"):
+        for version in self.versions:
             with self.subTest(version=version):
                 verify_compiler_version({"version": version}, version)
-        with self.assertRaisesRegex(RuntimeError, "1.0.0 != 1.1.0"):
-            verify_compiler_version({"version": "1.0.0"}, "1.1.0")
-        with self.assertRaisesRegex(RuntimeError, "1.1.0 != 1.0.0"):
-            verify_compiler_version({"version": "1.1.0"}, "1.0.0")
-        with self.assertRaisesRegex(RuntimeError, "1.1.0 != 1.2.0"):
-            verify_compiler_version({"version": "1.1.0"}, "1.2.0")
-        with self.assertRaisesRegex(RuntimeError, "1.2.0 != 1.1.0"):
-            verify_compiler_version({"version": "1.2.0"}, "1.1.0")
+        for installed, expected in permutations(self.versions, 2):
+            with self.subTest(installed=installed, expected=expected):
+                mismatch = re.escape(f"{installed} != {expected}")
+                with self.assertRaisesRegex(RuntimeError, mismatch):
+                    verify_compiler_version({"version": installed}, expected)
 
 
 if __name__ == "__main__":

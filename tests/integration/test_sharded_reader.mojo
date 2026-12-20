@@ -14,6 +14,7 @@ from safetensors import (
     open_safetensors_index,
     open_sharded_safetensors,
 )
+from safetensors.io._descriptor import _OwnedFile
 
 
 def _index(group: String, name: String) -> String:
@@ -71,7 +72,7 @@ def _replace_ascii_bytes(
         contents[found + offset] = replacement_bytes[offset]
 
 
-def _bind_unix_socket(path: String) raises -> FileHandle:
+def _bind_unix_socket(path: String) raises -> _OwnedFile:
     var socket_type = 1
     comptime if CompilationTarget.is_linux():
         socket_type |= 0x80000
@@ -79,8 +80,7 @@ def _bind_unix_socket(path: String) raises -> FileHandle:
         c_int(1), c_int(socket_type), c_int(0)
     )
     assert_true(descriptor >= 0)
-    var socket_file = FileHandle()
-    socket_file.handle = Int(descriptor)
+    var socket_file = _OwnedFile(unsafe_fd=descriptor)
 
     # Both ABIs place the path at byte 2. Linux starts with a 16-bit family;
     # Darwin stores an 8-bit structure length followed by an 8-bit family.
@@ -99,7 +99,7 @@ def _bind_unix_socket(path: String) raises -> FileHandle:
     for index in range(len(path_bytes)):
         address[index + 2] = path_bytes[index]
     var result = external_call["bind", c_int](
-        c_int(descriptor),
+        descriptor,
         address.unsafe_ptr(),
         c_int(address_length),
     )
@@ -452,7 +452,7 @@ def test_buffered_switch_rejects_grown_shard() raises:
         var appender = open(shard_a, "a")
         var extra = [UInt8(0)]
         appender.write_all(extra)
-        appender.close()
+        appender^.close()
         var raised = False
         try:
             _ = reader.load_tensor("alpha")
@@ -471,7 +471,7 @@ def test_buffered_switch_rejects_truncated_shard() raises:
         var reader = open_safetensors_index(index_path)
         _ = reader.load_tensor("beta")
         var truncator = open(shard_a, "w")
-        truncator.close()
+        truncator^.close()
         var raised = False
         try:
             _ = reader.load_tensor("alpha")
@@ -597,7 +597,7 @@ def test_non_regular_shards_never_block_or_open() raises:
             raised = True
             assert_equal(error.kind, SafeTensorErrorKind.PATH_TRAVERSAL)
         assert_true(raised)
-        socket_file.close()
+        socket_file^.close()
         remove(socket_path)
 
 

@@ -68,4 +68,4 @@ def main() raises:
     print("tensors per walk:", len(names))
     _report("snapshot per lookup", repeated^)
     _report("snapshot per walk", reused^)
-    fixture.close()
+    fixture^.close()

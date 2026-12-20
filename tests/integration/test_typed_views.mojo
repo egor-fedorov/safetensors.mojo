@@ -22,7 +22,7 @@ def _temporary_copy(source: String) raises -> String:
     var temporary = NamedTemporaryFile(mode="w", delete=False)
     var temporary_path = temporary.name.copy()
     temporary.write_bytes(Path(source).read_bytes())
-    temporary.close()
+    temporary^.close()
     return temporary_path^
 
 
@@ -175,7 +175,7 @@ def test_file_growth_before_typed_view_is_io_error() raises:
     var appender = open(temporary_path, "a")
     var extra = [UInt8(0)]
     appender.write_all(extra)
-    appender.close()
+    appender^.close()
 
     _assert_view_error[DType.float32](
         mapped, "weights", SafeTensorErrorKind.IO_ERROR

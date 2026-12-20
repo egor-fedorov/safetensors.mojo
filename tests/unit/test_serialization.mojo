@@ -96,7 +96,7 @@ def test_empty_and_zero_dimension_plans() raises:
             SafeTensorData(
                 "zero",
                 SafeDType.U64,
-                [UInt64.MAX, 0, UInt64.MAX],
+                [UInt64.max, 0, UInt64.max],
                 List[UInt8](),
             )
         ],
@@ -209,7 +209,7 @@ def test_input_validation_errors_are_typed() raises:
             SafeTensorData(
                 "shape_overflow",
                 SafeDType.U8,
-                [UInt64.MAX, 2],
+                [UInt64.max, 2],
                 List[UInt8](),
             )
         ],
@@ -220,7 +220,7 @@ def test_input_validation_errors_are_typed() raises:
             SafeTensorData(
                 "bit_overflow",
                 SafeDType.U64,
-                [UInt64.MAX],
+                [UInt64.max],
                 List[UInt8](),
             )
         ],

@@ -11,8 +11,8 @@ from std.testing import (
 )
 
 from safetensors.io._atomic_file import _open_exclusive
+from safetensors.io._descriptor import _OwnedFile
 from safetensors.io._platform import (
-    _AT_FDCWD,
     _AT_SYMLINK_NOFOLLOW,
     _GETENTROPY_MAX_BYTES,
     _IS_LINUX,
@@ -33,7 +33,7 @@ from safetensors.io._platform import (
 def _unused_path() raises -> String:
     var temporary = NamedTemporaryFile(mode="w", delete=False)
     var path = temporary.name.copy()
-    temporary.close()
+    temporary^.close()
     remove(path)
     return path^
 
@@ -43,7 +43,6 @@ def test_platform_constants_match_the_host_abi() raises:
     assert_equal(_O_RDONLY, 0x0000)
     assert_equal(_O_WRONLY, 0x0001)
     comptime if _IS_LINUX:
-        assert_equal(_AT_FDCWD, -100)
         assert_equal(_AT_SYMLINK_NOFOLLOW, 0x0100)
         assert_equal(_O_CREAT, 0x0040)
         assert_equal(_O_EXCL, 0x0080)
@@ -57,7 +56,6 @@ def test_platform_constants_match_the_host_abi() raises:
             assert_equal(_O_DIRECTORY, 0x4000)
             assert_equal(_O_NOFOLLOW, 0x8000)
     elif _IS_MACOS:
-        assert_equal(_AT_FDCWD, -2)
         assert_equal(_AT_SYMLINK_NOFOLLOW, 0x0020)
         assert_equal(_O_CREAT, 0x0200)
         assert_equal(_O_EXCL, 0x0800)
@@ -86,15 +84,12 @@ def test_exclusive_open_sets_mode_and_close_on_exec() raises:
     var descriptor = _open_exclusive(path)
     assert_true(descriptor >= 0)
     var descriptor_flags = Int(
-        external_call["fcntl", c_int, num_fixed_args=2](
-            c_int(descriptor), c_int(1)
-        )
+        external_call["fcntl", c_int, num_fixed_args=2](descriptor, c_int(1))
     )
     var duplicate = _open_exclusive(path)
 
-    var file = FileHandle()
-    file.handle = descriptor
-    file.close()
+    var file = _OwnedFile(unsafe_fd=descriptor)
+    file^.close()
     var mode = stat(path).st_mode & 0o777
     remove(path)
 

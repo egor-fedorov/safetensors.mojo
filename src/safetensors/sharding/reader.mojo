@@ -1,9 +1,8 @@
 """Buffered random-access reader for validated local shard sets."""
 
-from std.collections import Dict, List
-
 from safetensors.errors import SafeTensorError, SafeTensorErrorKind, make_error
 from safetensors.format.parser import DEFAULT_MAX_HEADER_BYTES
+from safetensors.io._descriptor import _OwnedFile
 from safetensors.io.reader import SafeTensorReader
 from safetensors.sharding.archive import (
     _ArchiveScan,
@@ -24,8 +23,7 @@ struct ShardedSafeTensorReader(Movable):
     """A validated aggregate with at most one active shard reader."""
 
     var _scan: _ArchiveScan
-    var _directory: FileHandle
-    var _anchored: Bool
+    var _directory: Optional[_OwnedFile]
     var _max_header_bytes: UInt64
     var _strict: Bool
     var _active: List[SafeTensorReader]
@@ -34,15 +32,13 @@ struct ShardedSafeTensorReader(Movable):
     def __init__(
         out self,
         var scan: _ArchiveScan,
-        var directory: FileHandle,
-        anchored: Bool,
+        var directory: Optional[_OwnedFile],
         max_header_bytes: UInt64,
         strict: Bool,
     ):
         """Internal hook for a completely validated shard scan."""
         self._scan = scan^
         self._directory = directory^
-        self._anchored = anchored
         self._max_header_bytes = max_header_bytes
         self._strict = strict
         self._active = List[SafeTensorReader]()
@@ -69,7 +65,6 @@ struct ShardedSafeTensorReader(Movable):
         var opened = _reopen_validated_shard(
             self._scan.shards[shard_index],
             self._directory,
-            self._anchored,
             self._max_header_bytes,
             self._strict,
         )
@@ -105,10 +100,7 @@ def open_sharded_safetensors(
 ) raises SafeTensorError -> ShardedSafeTensorReader:
     """Opens a caller-trusted shard list, following path symlinks."""
     var scan = _scan_explicit_paths(paths, max_header_bytes, max_shards, strict)
-    var no_directory = FileHandle()
-    return ShardedSafeTensorReader(
-        scan^, no_directory^, False, max_header_bytes, strict
-    )
+    return ShardedSafeTensorReader(scan^, None, max_header_bytes, strict)
 
 
 def open_safetensors_index(
@@ -120,22 +112,19 @@ def open_safetensors_index(
     strict: Bool = False,
 ) raises SafeTensorError -> ShardedSafeTensorReader:
     """Opens an index with anchored, no-symlink shard resolution."""
-    var opened_index = _open_index_document(
+    var (directory, parsed) = _open_index_document(
         index_path, max_index_bytes, max_index_entries, max_shards
     )
-    var directory = opened_index.directory^
-    opened_index.directory = FileHandle()
     var scan = _scan_index_shards(
         directory,
-        opened_index.parsed,
+        parsed,
         max_header_bytes,
         max_shards,
         strict,
     )
     return ShardedSafeTensorReader(
         scan^,
-        directory^,
-        True,
+        Optional(directory^),
         max_header_bytes,
         strict,
     )

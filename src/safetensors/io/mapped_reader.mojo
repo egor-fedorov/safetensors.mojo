@@ -11,9 +11,9 @@ from safetensors.format.checked import (
 )
 from safetensors.format.model import SafeTensorMetadata
 from safetensors.format.parser import DEFAULT_MAX_HEADER_BYTES
+from safetensors.io._descriptor import _OwnedFile, _io_error
 from safetensors.io._file import (
     _ValidatedFile,
-    _io_error,
     _open_validated_file,
     _require_file_length,
 )
@@ -27,6 +27,12 @@ comptime _PROT_READ = 1
 comptime _MAP_PRIVATE = 2
 
 
+def _unmap(
+    pointer: Optional[ImmPointer[UInt8, ImmUntrackedOrigin]], length: Int
+):
+    _ = external_call["munmap", c_int](pointer, c_size_t(length))
+
+
 struct _ReadOnlyMapping(Movable):
     """An owned whole-file mapping released exactly once during destruction."""
 
@@ -34,25 +40,31 @@ struct _ReadOnlyMapping(Movable):
     var _length: Int
 
     def __init__(
-        out self, file: FileHandle, length: Int
+        out self, file: _OwnedFile, length: Int
     ) raises SafeTensorError:
-        var pointer = external_call["mmap", Pointer[UInt8, ImmUntrackedOrigin]](
+        # SAFETY: Keep the nullable result separate until both null and
+        # MAP_FAILED have been checked. The mapping owns the complete range.
+        var pointer = external_call[
+            "mmap", Optional[ImmPointer[UInt8, ImmUntrackedOrigin]]
+        ](
             Optional[Pointer[UInt8, MutUntrackedOrigin]](None),
             c_size_t(length),
             c_int(_PROT_READ),
             c_int(_MAP_PRIVATE),
-            c_int(file.handle),
+            file.number,
             c_long(0),
         )
-        if Int(pointer) == -1:
+        if not pointer:
+            # A mapping at address zero cannot back a Mojo pointer.
+            _unmap(pointer, length)
+            raise _io_error("file mapping returned address zero")
+        if Int(pointer.value()) == -1:
             raise _io_error("file mapping failed")
-        self._pointer = pointer
+        self._pointer = pointer.value()
         self._length = length
 
     def __deinit__(deinit self):
-        _ = external_call["munmap", c_int](
-            self._pointer, c_size_t(self._length)
-        )
+        _unmap(self._pointer, self._length)
 
 
 struct MappedSafeTensorFile(Movable):

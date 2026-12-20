@@ -22,7 +22,7 @@ from safetensors import (
 def _temporary_path() raises -> String:
     var temporary = NamedTemporaryFile(mode="w", delete=False)
     var path = temporary.name.copy()
-    temporary.close()
+    temporary^.close()
     return path^
 
 

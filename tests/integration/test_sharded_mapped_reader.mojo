@@ -187,7 +187,7 @@ def test_growth_before_sharded_view_is_io_error() raises:
         var appender = open(second, "a")
         var extra = [UInt8(0)]
         appender.write_all(extra)
-        appender.close()
+        appender^.close()
         var raised = False
         try:
             _ = archive.tensor_bytes("beta")

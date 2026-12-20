@@ -7,7 +7,7 @@ from std.pathlib import Path
 from std.sys._libc_errno import ErrNo, get_errno
 
 from safetensors.errors import SafeTensorError
-from safetensors.io._file import _io_error
+from safetensors.io._descriptor import _OwnedFile, _io_error, _write_all_at
 from safetensors.io._platform import (
     _O_CLOEXEC,
     _O_CREAT,
@@ -20,14 +20,12 @@ from safetensors.io._platform import (
 comptime _TEMP_ATTEMPTS = 128
 
 
-def _open_exclusive(path: String) -> Int:
+def _open_exclusive(path: String) -> c_int:
     var owned_path = path
-    return Int(
-        external_call["open", c_int, num_fixed_args=2](
-            owned_path.as_c_string_span().ptr(),
-            c_int(_O_WRONLY | _O_CREAT | _O_EXCL | _O_CLOEXEC),
-            c_int(0o600),
-        )
+    return external_call["open", c_int, num_fixed_args=2](
+        owned_path.as_c_string_span(),
+        c_int(_O_WRONLY | _O_CREAT | _O_EXCL | _O_CLOEXEC),
+        c_int(0o600),
     )
 
 
@@ -61,46 +59,41 @@ struct _AtomicFile(Movable):
 
     var _destination: String
     var _temporary: String
-    var _file: FileHandle
+    var _file: Optional[_OwnedFile]
     var _committed: Bool
 
     def __init__(
         out self,
         destination: String,
         temporary: String,
-        var file: FileHandle,
+        var file: _OwnedFile,
     ):
         self._destination = destination.copy()
         self._temporary = temporary.copy()
-        self._file = file^
+        self._file = Optional(file^)
         self._committed = False
 
     def __deinit__(deinit self):
         if not self._committed:
             try:
-                self._file.close()
-            except:
-                pass
-            try:
                 remove(self._temporary)
             except:
                 pass
 
-    def write_all[
+    def write_all_at[
         origin: Origin
-    ](mut self, bytes: Span[UInt8, origin]) raises SafeTensorError:
+    ](
+        mut self, offset: UInt64, bytes: Span[UInt8, origin]
+    ) raises SafeTensorError:
         """Writes one complete span or returns a typed I/O error."""
-        try:
-            self._file.write_all(bytes)
-        except:
-            raise _io_error("temporary file write failed")
+        _write_all_at(self._file.value(), offset, bytes)
 
     def commit(mut self) raises SafeTensorError:
         """Closes and atomically renames the sibling file into place."""
-        try:
-            self._file.close()
-        except:
-            raise _io_error("temporary file close failed")
+        # Consume the descriptor even on close failure. Retrying close risks
+        # releasing a new file if the OS has already reused its number.
+        var file = self._file.take()
+        file^.close()
 
         if not _rename(self._temporary, self._destination):
             raise _io_error("atomic destination replacement failed")
@@ -129,8 +122,7 @@ def _create_atomic_file(
         )
         var descriptor = _open_exclusive(temporary)
         if descriptor >= 0:
-            var file = FileHandle()
-            file.handle = descriptor
+            var file = _OwnedFile(unsafe_fd=descriptor)
             return _AtomicFile(destination, temporary, file^)
         if get_errno() != ErrNo.EEXIST:
             raise _io_error("sibling temporary file creation failed")

@@ -4,6 +4,7 @@ from std.ffi import c_int, external_call
 from std.stat import S_ISLNK, S_ISREG
 
 from safetensors.errors import SafeTensorError, SafeTensorErrorKind, make_error
+from safetensors.io._descriptor import _OwnedFile
 from safetensors.io._platform import (
     _AT_SYMLINK_NOFOLLOW,
     _IS_LINUX,
@@ -82,35 +83,34 @@ def _index_symlink_error() -> SafeTensorError:
     )
 
 
-def _load_u16(words: List[UInt64], offset: Int) -> UInt16:
+def _load_u16(words: ImmSpan[UInt64, _], offset: Int) -> UInt16:
     var shift = UInt64((offset % 8) * 8)
     return UInt16((words[offset // 8] >> shift) & UInt64(0xFFFF))
 
 
-def _load_u32(words: List[UInt64], offset: Int) -> UInt32:
+def _load_u32(words: ImmSpan[UInt64, _], offset: Int) -> UInt32:
     var shift = UInt64((offset % 8) * 8)
     return UInt32((words[offset // 8] >> shift) & UInt64(0xFFFFFFFF))
 
 
-def _load_u64(words: List[UInt64], offset: Int) -> UInt64:
+def _load_u64(words: ImmSpan[UInt64, _], offset: Int) -> UInt64:
     return words[offset // 8]
 
 
 def _linux_descriptor_state(
-    file: FileHandle,
+    file: _OwnedFile,
     non_regular_kind: SafeTensorErrorKind,
     index_symlink_hint: Bool = False,
 ) raises SafeTensorError -> _DescriptorState:
-    # Mojo 1.0 has no public fstat wrapper, and its high-level stat_result is
-    # not C-ABI-compatible with struct stat. Linux statx with AT_EMPTY_PATH
-    # provides the same descriptor-only query through a stable 256-byte UAPI.
-    # UInt64 storage guarantees the alignment required by the kernel structure;
-    # all consumed fields have fixed offsets in Linux's public statx ABI. Both
+    # Linux statx with AT_EMPTY_PATH queries a pinned descriptor through
+    # a stable 256-byte UAPI, independent of the platform struct stat.
+    # SAFETY: UInt64 storage guarantees the alignment of the kernel structure.
+    # All consumed fields have fixed offsets in Linux's public statx ABI. Both
     # supported Linux architectures are little-endian, matching these loads.
     var empty_path = String("")
-    var status = List[UInt64](length=_LINUX_STATX_BUFFER_WORDS, fill=0)
+    var status = Array[UInt64, _LINUX_STATX_BUFFER_WORDS](fill=0)
     var result = external_call["statx", c_int](
-        c_int(file.handle),
+        file.number,
         empty_path.as_c_string_span().ptr(),
         c_int(_LINUX_AT_EMPTY_PATH),
         c_int(_LINUX_STATX_BASIC_STATS | _LINUX_STATX_BTIME),
@@ -150,7 +150,7 @@ def _linux_descriptor_state(
 
 
 def _darwin_state_from_status(
-    status: List[UInt64],
+    status: ImmSpan[UInt64, _],
     non_regular_kind: SafeTensorErrorKind,
     index_symlink_hint: Bool = False,
 ) raises SafeTensorError -> _DescriptorState:
@@ -167,7 +167,7 @@ def _darwin_state_from_status(
     # st_size is signed. A set sign bit denotes an invalid negative length;
     # this also keeps every later conversion to the native Int checked.
     var length = _load_u64(status, _DARWIN_STAT_SIZE_OFFSET)
-    if length > UInt64(Int.MAX):
+    if length > UInt64(Int.max):
         raise make_error(
             SafeTensorErrorKind.IO_ERROR,
             "file status reported a negative or unsupported byte length",
@@ -194,15 +194,12 @@ def _darwin_state_from_status(
 
 
 def _darwin_descriptor_state(
-    file: FileHandle,
+    file: _OwnedFile,
     non_regular_kind: SafeTensorErrorKind,
 ) raises SafeTensorError -> _DescriptorState:
-    # Mojo 1.0 does not expose fstat. UInt64 storage supplies the 8-byte
-    # alignment and exact 144-byte size of Darwin arm64's public struct stat.
-    var status = List[UInt64](length=_DARWIN_STAT_BUFFER_WORDS, fill=0)
-    var result = external_call["fstat", c_int](
-        c_int(file.handle), status.unsafe_ptr()
-    )
+    # SAFETY: Darwin arm64 struct stat requires 144 bytes aligned to 8 bytes.
+    var status = Array[UInt64, _DARWIN_STAT_BUFFER_WORDS](fill=0)
+    var result = external_call["fstat", c_int](file.number, status.unsafe_ptr())
     if result != 0:
         raise make_error(
             SafeTensorErrorKind.IO_ERROR,
@@ -212,15 +209,16 @@ def _darwin_descriptor_state(
 
 
 def _darwin_path_state(
-    directory: FileHandle,
+    directory: _OwnedFile,
     basename: String,
 ) raises SafeTensorError -> _DescriptorState:
+    # SAFETY: The buffer has the same layout as for fstat above.
     # fstatat classifies the final directory entry without following it or
     # opening a FIFO/device. The subsequent openat result is identity-checked.
     var owned_basename = basename
-    var status = List[UInt64](length=_DARWIN_STAT_BUFFER_WORDS, fill=0)
+    var status = Array[UInt64, _DARWIN_STAT_BUFFER_WORDS](fill=0)
     var result = external_call["fstatat", c_int](
-        c_int(directory.handle),
+        directory.number,
         owned_basename.as_c_string_span().ptr(),
         status.unsafe_ptr(),
         c_int(_AT_SYMLINK_NOFOLLOW),
@@ -238,7 +236,7 @@ def _darwin_path_state(
 
 
 def _descriptor_state(
-    file: FileHandle,
+    file: _OwnedFile,
     non_regular_kind: SafeTensorErrorKind,
     index_symlink_hint: Bool = False,
 ) raises SafeTensorError -> _DescriptorState:

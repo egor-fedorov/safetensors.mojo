@@ -31,7 +31,6 @@ comptime _O_NOFOLLOW = platform_map[
     linux=(0x20000 if _IS_X86 else 0x8000),
     macos=0x0100,
 ]()
-comptime _AT_FDCWD = platform_map[T=Int, "AT_FDCWD", linux=-100, macos=-2]()
 comptime _AT_SYMLINK_NOFOLLOW = platform_map[
     T=Int, "AT_SYMLINK_NOFOLLOW", linux=0x0100, macos=0x0020
 ]()

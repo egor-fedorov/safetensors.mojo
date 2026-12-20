@@ -16,6 +16,9 @@ PUBLIC_API_ROOT = CONTRACT_ROOT / "public_api"
 TYPED_VIEW_ROOT = CONTRACT_ROOT / "typed_views"
 SHARDED_MAPPED_ROOT = CONTRACT_ROOT / "sharded_mapped"
 
+# Mojo 1.3 diagnoses escaping views as an unsatisfied origin constraint.
+ESCAPING_VIEW = "identical(origin_of(archive), ImmStaticOrigin)"
+
 NEGATIVE_CONTRACTS = {
     "mapped_reader/negative/owner_copy.mojo": (
         "error: 'MappedSafeTensorFile' value has no attribute 'copy'"
@@ -26,11 +29,7 @@ NEGATIVE_CONTRACTS = {
     "mapped_reader/negative/use_after_owner_consume.mojo": (
         "error: use of uninitialized value 'archive'"
     ),
-    "mapped_reader/negative/escape_owner.mojo": (
-        "error: cannot implicitly convert "
-        "'Span[UInt8, origin_of(archive)]' value to "
-        "'Span[UInt8, ImmStaticOrigin]'"
-    ),
+    "mapped_reader/negative/escape_owner.mojo": ESCAPING_VIEW,
     "platform/negative/immutable_entropy_destination.mojo": (
         ".mut of the first value is 'False' but the second value is 'True'"
     ),
@@ -40,11 +39,7 @@ NEGATIVE_CONTRACTS = {
     "typed_views/negative/use_after_owner_consume.mojo": (
         "error: use of uninitialized value 'archive'"
     ),
-    "typed_views/negative/escape_owner.mojo": (
-        "error: cannot implicitly convert "
-        "'Span[Float32, origin_of(archive)]' value to "
-        "'Span[Float32, ImmStaticOrigin]'"
-    ),
+    "typed_views/negative/escape_owner.mojo": ESCAPING_VIEW,
     "sharded_buffered/negative/owner_copy.mojo": (
         "error: 'ShardedSafeTensorReader' value has no attribute 'copy'"
     ),
@@ -57,16 +52,8 @@ NEGATIVE_CONTRACTS = {
     "sharded_mapped/negative/use_after_owner_consume.mojo": (
         "error: use of uninitialized value 'archive'"
     ),
-    "sharded_mapped/negative/escape_owner.mojo": (
-        "error: cannot implicitly convert "
-        "'Span[UInt8, origin_of(archive)]' value to "
-        "'Span[UInt8, ImmStaticOrigin]'"
-    ),
-    "sharded_mapped/negative/typed_escape_owner.mojo": (
-        "error: cannot implicitly convert "
-        "'Span[Float32, origin_of(archive)]' value to "
-        "'Span[Float32, ImmStaticOrigin]'"
-    ),
+    "sharded_mapped/negative/escape_owner.mojo": ESCAPING_VIEW,
+    "sharded_mapped/negative/typed_escape_owner.mojo": ESCAPING_VIEW,
     "sharded_mapped/negative/typed_mutable_span.mojo": (
         "error: expression must be mutable in assignment"
     ),

@@ -5,7 +5,7 @@ from safetensors.errors import SafeTensorError, SafeTensorErrorKind, make_error
 
 def checked_add_u64(lhs: UInt64, rhs: UInt64) raises SafeTensorError -> UInt64:
     """Adds two UInt64 values or raises ValidationOverflow."""
-    if rhs > UInt64.MAX - lhs:
+    if rhs > UInt64.max - lhs:
         raise make_error(
             SafeTensorErrorKind.VALIDATION_OVERFLOW,
             "UInt64 addition overflow",
@@ -25,7 +25,7 @@ def checked_sub_u64(lhs: UInt64, rhs: UInt64) raises SafeTensorError -> UInt64:
 
 def checked_mul_u64(lhs: UInt64, rhs: UInt64) raises SafeTensorError -> UInt64:
     """Multiplies two UInt64 values or raises ValidationOverflow."""
-    if lhs != 0 and rhs > UInt64.MAX // lhs:
+    if lhs != 0 and rhs > UInt64.max // lhs:
         raise make_error(
             SafeTensorErrorKind.VALIDATION_OVERFLOW,
             "UInt64 multiplication overflow",
@@ -48,7 +48,7 @@ def checked_product_u64(
 
 def checked_u64_to_int(value: UInt64) raises SafeTensorError -> Int:
     """Converts UInt64 to the native index type without truncation."""
-    if value > UInt64(Int.MAX):
+    if value > UInt64(Int.max):
         raise make_error(
             SafeTensorErrorKind.VALIDATION_OVERFLOW,
             "value does not fit in the native index type",

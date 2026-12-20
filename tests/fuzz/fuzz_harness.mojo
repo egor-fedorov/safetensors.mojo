@@ -25,9 +25,8 @@ from safetensors import map_safetensors, open_safetensors, parse_metadata
 
 def _case_name(index: Int) -> String:
     var digits = String(index)
-    while digits.byte_length() < 6:
-        digits = "0" + digits
-    return "case" + digits + ".bin"
+    var padding = String("0") * max(0, 6 - digits.byte_length())
+    return "case" + padding + digits + ".bin"
 
 
 def _exercise_mapped(path: String) raises -> Int:

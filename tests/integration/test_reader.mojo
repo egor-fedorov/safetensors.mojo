@@ -237,11 +237,11 @@ def test_post_open_truncation_is_io_error() raises:
     var temporary = NamedTemporaryFile(mode="w", delete=False)
     var temporary_path = temporary.name.copy()
     temporary.write_bytes(contents)
-    temporary.close()
+    temporary^.close()
     var reader = open_safetensors(temporary_path)
 
     var truncator = open(temporary_path, "w")
-    truncator.close()
+    truncator^.close()
     assert_equal(len(Path(temporary_path).read_bytes()), 0)
 
     var load_failed = False
@@ -268,13 +268,13 @@ def test_post_open_growth_is_io_error() raises:
     var temporary = NamedTemporaryFile(mode="w", delete=False)
     var temporary_path = temporary.name.copy()
     temporary.write_bytes(contents)
-    temporary.close()
+    temporary^.close()
     var reader = open_safetensors(temporary_path)
 
     var appender = open(temporary_path, "a")
     var extra = [UInt8(0)]
     appender.write_all(extra)
-    appender.close()
+    appender^.close()
 
     var destination = List[UInt8](length=16, fill=0)
     var raised = False
@@ -293,7 +293,7 @@ def test_path_replacement_does_not_redirect_reader() raises:
     var temporary = NamedTemporaryFile(mode="w", delete=False)
     var temporary_path = temporary.name.copy()
     temporary.write_bytes(contents)
-    temporary.close()
+    temporary^.close()
 
     var reader = open_safetensors(temporary_path)
     remove(temporary_path)
