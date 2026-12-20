@@ -143,7 +143,7 @@ def test_integers_are_exact_uint64() raises:
         '"data_offsets":[0,18446744073709551615]}}'.as_bytes()
     )
     assert_equal(exact.tensors[0].shape[0], UInt64(9007199254740993))
-    assert_equal(exact.tensors[0].end, UInt64.MAX)
+    assert_equal(exact.tensors[0].end, UInt64.max)
 
     _assert_header_error(
         (

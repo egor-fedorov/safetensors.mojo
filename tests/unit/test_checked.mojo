@@ -14,18 +14,18 @@ from safetensors.errors import SafeTensorErrorKind
 
 
 def test_checked_arithmetic_boundaries() raises:
-    assert_equal(checked_add_u64(UInt64.MAX - 1, 1), UInt64.MAX)
+    assert_equal(checked_add_u64(UInt64.max - 1, 1), UInt64.max)
     assert_equal(checked_sub_u64(1, 1), UInt64(0))
-    assert_equal(checked_mul_u64(UInt64.MAX, 1), UInt64.MAX)
+    assert_equal(checked_mul_u64(UInt64.max, 1), UInt64.max)
     assert_equal(checked_product_u64(List[UInt64]()), UInt64(1))
     assert_equal(
-        checked_product_u64([UInt64.MAX, UInt64(0), UInt64.MAX]),
+        checked_product_u64([UInt64.max, UInt64(0), UInt64.max]),
         UInt64(0),
     )
 
     var add_raised = False
     try:
-        _ = checked_add_u64(UInt64.MAX, 1)
+        _ = checked_add_u64(UInt64.max, 1)
     except error:
         add_raised = True
         assert_equal(error.kind, SafeTensorErrorKind.VALIDATION_OVERFLOW)
@@ -41,7 +41,7 @@ def test_checked_arithmetic_boundaries() raises:
 
     var mul_raised = False
     try:
-        _ = checked_mul_u64(UInt64.MAX, 2)
+        _ = checked_mul_u64(UInt64.max, 2)
     except error:
         mul_raised = True
         assert_equal(error.kind, SafeTensorErrorKind.VALIDATION_OVERFLOW)
@@ -49,10 +49,10 @@ def test_checked_arithmetic_boundaries() raises:
 
 
 def test_checked_native_conversion() raises:
-    assert_equal(checked_u64_to_int(UInt64(Int.MAX)), Int.MAX)
+    assert_equal(checked_u64_to_int(UInt64(Int.max)), Int.max)
     var raised = False
     try:
-        _ = checked_u64_to_int(UInt64(Int.MAX) + 1)
+        _ = checked_u64_to_int(UInt64(Int.max) + 1)
     except error:
         raised = True
         assert_equal(error.kind, SafeTensorErrorKind.VALIDATION_OVERFLOW)
@@ -67,7 +67,7 @@ def test_checked_decimal_append() raises:
 
     var raised = False
     try:
-        _ = checked_decimal_append(UInt64.MAX, 9)
+        _ = checked_decimal_append(UInt64.max, 9)
     except error:
         raised = True
         assert_equal(error.kind, SafeTensorErrorKind.VALIDATION_OVERFLOW)

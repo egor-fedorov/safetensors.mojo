@@ -1,7 +1,5 @@
 """Shared validated-file ownership and local I/O helpers."""
 
-from std.os import SEEK_END, SEEK_SET
-
 from safetensors.errors import SafeTensorError, SafeTensorErrorKind, make_error
 from safetensors.format.checked import (
     checked_add_u64,
@@ -14,58 +12,48 @@ from safetensors.format.parser import (
     decode_header_length,
     parse_metadata_from_header,
 )
+from safetensors.io._descriptor import (
+    _OwnedFile,
+    _io_error,
+    _open_path,
+    _read_exact_at,
+)
+from safetensors.io._file_status import _descriptor_state
 
 
-def _io_error(message: String) -> SafeTensorError:
-    return make_error(SafeTensorErrorKind.IO_ERROR, message)
-
-
-def _seek(
-    file: FileHandle, offset: Int, whence: UInt8
-) raises SafeTensorError -> UInt64:
-    try:
-        return file.seek(offset, whence)
-    except:
-        raise _io_error("file seek failed")
-
-
-def _file_length(file: FileHandle) raises SafeTensorError -> UInt64:
-    return _seek(file, 0, SEEK_END)
+def _file_length(file: _OwnedFile) raises SafeTensorError -> UInt64:
+    return _descriptor_state(file, SafeTensorErrorKind.IO_ERROR).length
 
 
 def _require_file_length(
-    file: FileHandle, expected: UInt64
+    file: _OwnedFile, expected: UInt64
 ) raises SafeTensorError:
     if _file_length(file) != expected:
         raise _io_error("file length changed after metadata validation")
 
 
 def _read_owned_exact(
-    file: FileHandle,
+    file: _OwnedFile,
+    offset: UInt64,
     size: Int,
     short_read_kind: SafeTensorErrorKind,
     short_read_message: String,
 ) raises SafeTensorError -> List[UInt8]:
-    var contents: List[UInt8]
-    try:
-        contents = file.read_bytes(size)
-    except:
-        raise _io_error("file read failed")
-    if len(contents) != size:
-        raise make_error(short_read_kind, short_read_message)
+    var contents = List[UInt8](length=size, fill=0)
+    _read_exact_at(file, offset, contents, short_read_kind, short_read_message)
     return contents^
 
 
 struct _ValidatedFile(Movable):
     """An owned file handle paired with metadata validated from that handle."""
 
-    var file: FileHandle
+    var file: _OwnedFile
     var metadata: SafeTensorMetadata
     var file_length: UInt64
 
     def __init__(
         out self,
-        var file: FileHandle,
+        var file: _OwnedFile,
         var metadata: SafeTensorMetadata,
         file_length: UInt64,
     ):
@@ -75,7 +63,7 @@ struct _ValidatedFile(Movable):
 
 
 def _validate_open_file(
-    var file: FileHandle,
+    var file: _OwnedFile,
     max_header_bytes: UInt64 = DEFAULT_MAX_HEADER_BYTES,
     strict: Bool = False,
 ) raises SafeTensorError -> _ValidatedFile:
@@ -87,9 +75,9 @@ def _validate_open_file(
             "at least 8 bytes are required for the header length prefix",
         )
 
-    _ = _seek(file, 0, SEEK_SET)
     var prefix = _read_owned_exact(
         file,
+        0,
         8,
         SafeTensorErrorKind.HEADER_TOO_SMALL,
         "the header length prefix was truncated while opening the file",
@@ -126,6 +114,7 @@ def _validate_open_file(
 
     var header = _read_owned_exact(
         file,
+        8,
         header_size,
         SafeTensorErrorKind.INVALID_HEADER_LENGTH,
         "the declared header was truncated while opening the file",
@@ -146,9 +135,5 @@ def _open_validated_file(
     strict: Bool = False,
 ) raises SafeTensorError -> _ValidatedFile:
     """Opens one descriptor and validates metadata read from that descriptor."""
-    var file: FileHandle
-    try:
-        file = open(path, "r")
-    except:
-        raise _io_error("file open failed")
+    var file = _open_path(path)
     return _validate_open_file(file^, max_header_bytes, strict)

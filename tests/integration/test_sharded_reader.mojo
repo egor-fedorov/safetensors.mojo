@@ -4,8 +4,9 @@ from std.ffi import c_int, external_call
 from std.os import listdir, makedirs, remove, stat
 from std.pathlib import Path
 from std.sys import CompilationTarget
-from std.tempfile import TemporaryDirectory
 from std.testing import TestSuite, assert_equal, assert_false, assert_true
+
+from temp_support import TestDirectory
 
 from safetensors import (
     SafeDType,
@@ -13,6 +14,7 @@ from safetensors import (
     open_safetensors_index,
     open_sharded_safetensors,
 )
+from safetensors.io._descriptor import _OwnedFile
 
 
 def _index(group: String, name: String) -> String:
@@ -70,7 +72,7 @@ def _replace_ascii_bytes(
         contents[found + offset] = replacement_bytes[offset]
 
 
-def _bind_unix_socket(path: String) raises -> FileHandle:
+def _bind_unix_socket(path: String) raises -> _OwnedFile:
     var socket_type = 1
     comptime if CompilationTarget.is_linux():
         socket_type |= 0x80000
@@ -78,8 +80,7 @@ def _bind_unix_socket(path: String) raises -> FileHandle:
         c_int(1), c_int(socket_type), c_int(0)
     )
     assert_true(descriptor >= 0)
-    var socket_file = FileHandle()
-    socket_file.handle = Int(descriptor)
+    var socket_file = _OwnedFile(unsafe_fd=descriptor)
 
     # Both ABIs place the path at byte 2. Linux starts with a 16-bit family;
     # Darwin stores an 8-bit structure length followed by an 8-bit family.
@@ -98,7 +99,7 @@ def _bind_unix_socket(path: String) raises -> FileHandle:
     for index in range(len(path_bytes)):
         address[index + 2] = path_bytes[index]
     var result = external_call["bind", c_int](
-        c_int(descriptor),
+        descriptor,
         address.unsafe_ptr(),
         c_int(address_length),
     )
@@ -344,8 +345,21 @@ def test_configured_limits_and_empty_explicit_list() raises:
     assert_true(raised)
 
 
+def test_directory_propagates_assertions_after_cleanup() raises:
+    var path = String()
+    var caught = False
+    try:
+        with TestDirectory() as temporary:
+            path = temporary
+            assert_true(False, "directory assertion sentinel")
+    except error:
+        caught = "directory assertion sentinel" in String(error)
+    assert_true(caught)
+    assert_false(Path(path).exists())
+
+
 def test_unique_shard_limit_precedes_missing_shard_io() raises:
-    with TemporaryDirectory() as temporary:
+    with TestDirectory() as temporary:
         var index_path = temporary + "/model.safetensors.index.json"
         var document = String(
             '{"weight_map":{"a":"missing-a.safetensors",'
@@ -363,7 +377,7 @@ def test_unique_shard_limit_precedes_missing_shard_io() raises:
 
 
 def test_public_shard_limit_is_forwarded_to_index_parser() raises:
-    with TemporaryDirectory() as temporary:
+    with TestDirectory() as temporary:
         var index_path = temporary + "/model.safetensors.index.json"
         var document = _missing_shard_index(257)
         Path(index_path).write_bytes(List(document.as_bytes()))
@@ -405,7 +419,7 @@ def test_single_shard_without_declared_size() raises:
 
 
 def test_buffered_switch_rejects_replaced_shard() raises:
-    with TemporaryDirectory() as temporary:
+    with TestDirectory() as temporary:
         var source = "fixtures/sharded/valid/multiple/"
         var index_path = temporary + "/model.safetensors.index.json"
         var shard_b = temporary + "/shard-b.safetensors"
@@ -428,7 +442,7 @@ def test_buffered_switch_rejects_replaced_shard() raises:
 
 
 def test_buffered_switch_rejects_grown_shard() raises:
-    with TemporaryDirectory() as temporary:
+    with TestDirectory() as temporary:
         var index_path = temporary + "/model.safetensors.index.json"
         var shard_a = temporary + "/shard-a.safetensors"
         _copy_multiple_archive(temporary)
@@ -438,7 +452,7 @@ def test_buffered_switch_rejects_grown_shard() raises:
         var appender = open(shard_a, "a")
         var extra = [UInt8(0)]
         appender.write_all(extra)
-        appender.close()
+        appender^.close()
         var raised = False
         try:
             _ = reader.load_tensor("alpha")
@@ -449,7 +463,7 @@ def test_buffered_switch_rejects_grown_shard() raises:
 
 
 def test_buffered_switch_rejects_truncated_shard() raises:
-    with TemporaryDirectory() as temporary:
+    with TestDirectory() as temporary:
         var index_path = temporary + "/model.safetensors.index.json"
         var shard_a = temporary + "/shard-a.safetensors"
         _copy_multiple_archive(temporary)
@@ -457,7 +471,7 @@ def test_buffered_switch_rejects_truncated_shard() raises:
         var reader = open_safetensors_index(index_path)
         _ = reader.load_tensor("beta")
         var truncator = open(shard_a, "w")
-        truncator.close()
+        truncator^.close()
         var raised = False
         try:
             _ = reader.load_tensor("alpha")
@@ -468,7 +482,7 @@ def test_buffered_switch_rejects_truncated_shard() raises:
 
 
 def test_buffered_reopen_rejects_same_inode_metadata_mutation() raises:
-    with TemporaryDirectory() as temporary:
+    with TestDirectory() as temporary:
         var source = "fixtures/sharded/valid/multiple/"
         var shard = temporary + "/shard-a.safetensors"
         Path(shard).write_bytes(
@@ -514,7 +528,7 @@ def test_buffered_reader_retains_at_most_one_active_shard() raises:
 
 
 def test_buffered_index_keeps_lexical_directory_anchor_after_rename() raises:
-    with TemporaryDirectory() as temporary:
+    with TestDirectory() as temporary:
         var source = "fixtures/sharded/valid/single/"
         var archive = temporary + "/archive"
         var moved = temporary + "/moved"
@@ -533,7 +547,7 @@ def test_buffered_index_keeps_lexical_directory_anchor_after_rename() raises:
 
 
 def test_non_regular_shards_never_block_or_open() raises:
-    with TemporaryDirectory() as temporary:
+    with TestDirectory() as temporary:
         var directory_shard = temporary + "/directory.safetensors"
         makedirs(directory_shard)
         var index_path = temporary + "/model.safetensors.index.json"
@@ -583,7 +597,7 @@ def test_non_regular_shards_never_block_or_open() raises:
             raised = True
             assert_equal(error.kind, SafeTensorErrorKind.PATH_TRAVERSAL)
         assert_true(raised)
-        socket_file.close()
+        socket_file^.close()
         remove(socket_path)
 
 

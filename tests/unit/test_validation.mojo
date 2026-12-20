@@ -50,7 +50,7 @@ def test_scalar_zero_shape_and_offset_order() raises:
     var tensors: List[RawTensorInfo] = [
         RawTensorInfo("second", "U16", [UInt64(1)], 4, 6),
         RawTensorInfo("scalar", "F32", List[UInt64](), 0, 4),
-        RawTensorInfo("empty", "U64", [UInt64.MAX, 0, UInt64.MAX], 6, 6),
+        RawTensorInfo("empty", "U64", [UInt64.max, 0, UInt64.max], 6, 6),
     ]
     var metadata = validate_metadata(_raw(tensors), 6)
     assert_equal(len(metadata), 3)
@@ -69,6 +69,31 @@ def test_scalar_zero_shape_and_offset_order() raises:
     var empty = metadata.info("empty")
     assert_equal(empty.element_count, UInt64(0))
     assert_equal(empty.byte_length, UInt64(0))
+
+
+def test_absolute_data_range_is_representable() raises:
+    var raw = _raw([RawTensorInfo("x", "U8", [UInt64(1)], 0, 1)])
+    var last_byte = validate_metadata(raw, 1, UInt64.max - 1)
+    assert_equal(last_byte.data_start(), UInt64.max - 1)
+    var empty = parse_metadata_from_header("{}".as_bytes(), 0, UInt64.max)
+    assert_equal(empty.data_start(), UInt64.max)
+
+    var raised = False
+    try:
+        _ = validate_metadata(raw, 1, UInt64.max)
+    except error:
+        raised = True
+        assert_equal(error.kind, SafeTensorErrorKind.VALIDATION_OVERFLOW)
+    assert_true(raised)
+
+    var header = '{"x":{"dtype":"U8","shape":[1],"data_offsets":[0,1]}}'
+    raised = False
+    try:
+        _ = parse_metadata_from_header(header.as_bytes(), 1, UInt64.max)
+    except error:
+        raised = True
+        assert_equal(error.kind, SafeTensorErrorKind.VALIDATION_OVERFLOW)
+    assert_true(raised)
 
 
 def test_validated_metadata_returns_copies() raises:
@@ -95,12 +120,12 @@ def test_validated_metadata_returns_copies() raises:
 
 def test_shape_and_bit_size_failures() raises:
     _assert_validation_error(
-        _raw([RawTensorInfo("a", "U8", [UInt64.MAX, 2], 0, 0)]),
+        _raw([RawTensorInfo("a", "U8", [UInt64.max, 2], 0, 0)]),
         0,
         SafeTensorErrorKind.VALIDATION_OVERFLOW,
     )
     _assert_validation_error(
-        _raw([RawTensorInfo("a", "U64", [UInt64.MAX], 0, 0)]),
+        _raw([RawTensorInfo("a", "U64", [UInt64.max], 0, 0)]),
         0,
         SafeTensorErrorKind.VALIDATION_OVERFLOW,
     )
@@ -259,7 +284,7 @@ def test_length_prefix_failures() raises:
         overflowing.append(0xFF)
     raised = False
     try:
-        _ = parse_metadata(overflowing, max_header_bytes=UInt64.MAX)
+        _ = parse_metadata(overflowing, max_header_bytes=UInt64.max)
     except error:
         raised = True
         assert_equal(error.kind, SafeTensorErrorKind.INVALID_HEADER_LENGTH)

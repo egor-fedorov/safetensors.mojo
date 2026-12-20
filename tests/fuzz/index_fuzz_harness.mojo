@@ -29,9 +29,8 @@ comptime _EXPECTED_MAPPED_CHECKSUM = 568
 
 def _case_name(index: Int) -> String:
     var digits = String(index)
-    while digits.byte_length() < 6:
-        digits = "0" + digits
-    return "case" + digits + ".safetensors.index.json"
+    var padding = String("0") * max(0, 6 - digits.byte_length())
+    return "case" + padding + digits + ".safetensors.index.json"
 
 
 def _touch_mapped(

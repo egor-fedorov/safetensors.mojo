@@ -95,7 +95,7 @@ def main() raises:
     )
     var index_file = open(index_path, "w")
     index_file.write_all(index_document.as_bytes())
-    index_file.close()
+    index_file^.close()
 
     var sharded = open_safetensors_index(
         index_path, max_index_entries=DEFAULT_MAX_INDEX_ENTRIES

@@ -178,15 +178,17 @@ At runtime the owner keeps at most one active shard reader. A request in the
 same shard reuses it. Switching shards closes the previous reader, reopens the
 required shard through its original trust path, fully revalidates its header,
 and compares file identity, length, and validated metadata with the opening
-snapshot. Replacement or incompatible mutation raises `IoError` before tensor
-bytes are returned.
+snapshot. A replacement or incompatible change raises `IoError`.
+`load_tensor()` activates the shard and checks its length before allocating
+the payload buffer.
 
 As with `SafeTensorReader`, the result is not an authenticated snapshot.
 Reopening detects a changed metadata snapshot, but same-inode, same-length
 in-place content modification while a shard remains active cannot be detected.
 On filesystems that do not report birth time, pathological deletion and
-immediate inode reuse can also evade the replacement check. One reader's shared
-seek cursor does not support concurrent or reentrant reads.
+immediate inode reuse can also evade the replacement check. Concurrent or
+reentrant reads require separate readers because each reader manages its own
+active shard.
 
 ## Eager mapped archive
 

@@ -17,15 +17,22 @@ mapping and typed-view helpers are not public API.
 
 ## Shared opening pipeline
 
-Both access models open the path once and retain that same file handle. The
-shared helper:
+Both access models open a trusted path once. They reject embedded NUL
+bytes before calling the operating system and follow symlinks. The
+`O_NONBLOCK` flag prevents a FIFO from waiting for a writer. The reader
+checks the opened descriptor for a regular file and obtains its length
+using `statx` on Linux or `fstat` on macOS.
 
-1. records the file length;
-2. reads exactly the 8-byte prefix and declared header;
-3. enforces the configured header limit and checked framing bounds;
-4. parses and completely validates metadata against the remaining data length;
-5. retains the handle, validated metadata, and opening length; and
-6. rechecks the same handle's length before returning.
+A movable owner holds the Mojo `FileDescriptor` and the original `c_int`
+returned by `open` or `openat`. Only the owner closes the descriptor.
+System calls borrow the owner and pass the integer to C. This keeps the
+POSIX argument 32 bits wide on Apple silicon, where Mojo 1.3.0 passes a
+`BorrowedFileDescriptor` aggregate in a 64-bit argument.
+
+The reader decodes the 8-byte prefix, verifies the declared header length
+against the configured limit and the file bounds, then reads exactly that
+header. It validates metadata against the remaining data length and checks
+the file length again before returning.
 
 The tensor data section is not read during this process. Renaming, replacing,
 or unlinking the original path cannot redirect later access because the reader
@@ -37,10 +44,9 @@ semantic validation. See [Format core](format-core.md).
 
 ## Buffered reader
 
-`SafeTensorReader` is movable but not copyable and owns the retained handle.
-One instance has one seek cursor, so concurrent or reentrant tensor reads on
-the same instance are unsupported. Independent readers have independent
-cursors.
+`SafeTensorReader` owns the retained descriptor. It is movable but not
+copyable. Reads use `pread` at explicit offsets and leave the file cursor
+unchanged. Concurrent or reentrant reads require separate readers.
 
 `read_tensor_into()`:
 
@@ -48,14 +54,14 @@ cursors.
 - computes the absolute payload range with checked arithmetic;
 - checks that range against the validated opening length;
 - checks the current file length before and after the read;
-- seeks through the retained handle and loops until the destination is full;
-  and
+- retries interrupted reads and advances by the actual byte count until the
+  destination is full;
 - may partially modify the destination if an intervening I/O failure occurs.
 
-`load_tensor()` allocates exactly the validated payload size and delegates to
-`read_tensor_into()`. After a successful return, that list is independent of
-the reader. The operation is not an authenticated or transactional snapshot:
-same-length in-place file mutation cannot be detected.
+`load_tensor()` checks the current file length before allocating the validated
+payload size. Both buffered operations use the same positional read loop.
+The returned list is independent of the reader. Length checks cannot detect
+same-length in-place file mutation.
 
 ## Whole-file mapping
 

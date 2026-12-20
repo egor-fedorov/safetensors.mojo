@@ -161,7 +161,7 @@ def test_checked_native_layout_boundaries() raises:
         SafeTensorErrorKind.MISALIGNED_TENSOR,
     )
     _assert_layout_error[DType.float64](
-        UInt64.MAX,
+        UInt64.max,
         0,
         0,
         8,
@@ -169,8 +169,8 @@ def test_checked_native_layout_boundaries() raises:
         SafeTensorErrorKind.VALIDATION_OVERFLOW,
     )
     _assert_layout_error[DType.uint8](
-        UInt64(Int.MAX) + 1,
-        UInt64(Int.MAX) + 1,
+        UInt64(Int.max) + 1,
+        UInt64(Int.max) + 1,
         0,
         1,
         True,

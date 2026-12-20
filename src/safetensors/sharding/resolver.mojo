@@ -1,14 +1,21 @@
 """POSIX descriptor-relative path resolution for local sharded archives."""
 
 from std.ffi import c_int, external_call
-from std.os import SEEK_SET
 from std.os.path import split
 from std.sys._libc_errno import ErrNo, get_errno
 
 from safetensors.errors import SafeTensorError, SafeTensorErrorKind, make_error
 from safetensors.format.checked import checked_u64_to_int
+from safetensors.io._descriptor import _OwnedFile, _io_error, _open_path
+from safetensors.io._file import _read_owned_exact
+from safetensors.io._file_status import (
+    _DescriptorState,
+    _darwin_path_state,
+    _descriptor_state,
+    _index_symlink_error,
+    _same_identity,
+)
 from safetensors.io._platform import (
-    _AT_FDCWD,
     _IS_LINUX,
     _IS_MACOS,
     _O_CLOEXEC,
@@ -16,13 +23,6 @@ from safetensors.io._platform import (
     _O_NOFOLLOW,
     _O_NONBLOCK,
     _O_RDONLY,
-)
-from safetensors.sharding._file_status import (
-    _DescriptorState,
-    _darwin_path_state,
-    _descriptor_state,
-    _index_symlink_error,
-    _same_identity,
 )
 from safetensors.sharding.index_parser import (
     DEFAULT_MAX_INDEX_BYTES,
@@ -36,61 +36,25 @@ from safetensors.sharding.index_parser import (
 comptime _LINUX_O_PATH = 0x200000
 
 
-struct _OpenedIndex(Movable):
-    """Parsed index state retaining its lexical parent directory descriptor."""
-
-    var directory: FileHandle
-    var parsed: _ParsedIndex
-
-    def __init__(out self, var directory: FileHandle, var parsed: _ParsedIndex):
-        self.directory = directory^
-        self.parsed = parsed^
-
-
-def _contains_nul(value: String) -> Bool:
-    for byte in value.as_bytes():
-        if byte == 0:
-            return True
-    return False
-
-
 def _open_at(
-    directory_fd: Int,
+    directory: _OwnedFile,
     name: String,
     flags: Int,
     nofollow_is_path_traversal: Bool = False,
-) raises SafeTensorError -> FileHandle:
-    if _contains_nul(name):
-        raise make_error(
-            SafeTensorErrorKind.IO_ERROR,
-            "trusted path contains an embedded NUL byte",
-        )
+) raises SafeTensorError -> _OwnedFile:
+    """Open a basename relative to an already pinned directory."""
+    if "\x00" in name:
+        raise _io_error("trusted path contains an embedded NUL byte")
     var owned_name = name
-    var descriptor = external_call["openat", c_int, num_fixed_args=3](
-        c_int(directory_fd),
-        owned_name.as_c_string_span(),
-        c_int(flags),
+    var fd = external_call["openat", c_int, num_fixed_args=3](
+        directory.number, owned_name.as_c_string_span(), c_int(flags)
     )
-    if descriptor < 0:
+    if fd < 0:
         var error_number = get_errno()
         if nofollow_is_path_traversal and error_number == ErrNo.ELOOP:
             raise _index_symlink_error()
-        raise make_error(SafeTensorErrorKind.IO_ERROR, "file open failed")
-
-    var file = FileHandle()
-    file.handle = Int(descriptor)
-    return file^
-
-
-def _open_trusted_regular(path: String) raises SafeTensorError -> FileHandle:
-    """Opens a caller-trusted path, following symlinks but never blocking."""
-    var file = _open_at(
-        _AT_FDCWD,
-        path,
-        _O_RDONLY | _O_NONBLOCK | _O_CLOEXEC,
-    )
-    _ = _descriptor_state(file, SafeTensorErrorKind.IO_ERROR)
-    return file^
+        raise _io_error("file open failed")
+    return _OwnedFile(unsafe_fd=fd)
 
 
 def _validate_shard_basename(name: String) raises SafeTensorError:
@@ -128,19 +92,19 @@ def _validate_shard_basename(name: String) raises SafeTensorError:
 
 
 def _open_index_shard(
-    directory: FileHandle, basename: String
-) raises SafeTensorError -> FileHandle:
+    directory: _OwnedFile, basename: String
+) raises SafeTensorError -> _OwnedFile:
     """Opens an untrusted shard basename beneath an anchored directory."""
     _validate_shard_basename(basename)
     var expected: _DescriptorState
-    var file: FileHandle
+    var file: _OwnedFile
     comptime if _IS_LINUX:
         # O_PATH pins every existing final object without triggering FIFO,
         # device, or socket open behavior. Keep candidate alive until the real
         # open completes so the classified object remains pinned throughout
         # pathname resolution.
         var candidate = _open_at(
-            directory.handle,
+            directory,
             basename,
             _LINUX_O_PATH | _O_NOFOLLOW | _O_CLOEXEC,
         )
@@ -150,7 +114,7 @@ def _open_index_shard(
             index_symlink_hint=True,
         )
         file = _open_at(
-            directory.handle,
+            directory,
             basename,
             _O_RDONLY | _O_NONBLOCK | _O_NOFOLLOW | _O_CLOEXEC,
             nofollow_is_path_traversal=True,
@@ -174,7 +138,7 @@ def _open_index_shard(
         # no-follow, and its descriptor identity must match this observation.
         expected = _darwin_path_state(directory, basename)
         file = _open_at(
-            directory.handle,
+            directory,
             basename,
             _O_RDONLY | _O_NONBLOCK | _O_NOFOLLOW | _O_CLOEXEC,
             nofollow_is_path_traversal=True,
@@ -198,7 +162,7 @@ def _open_index_document(
     max_index_bytes: UInt64 = DEFAULT_MAX_INDEX_BYTES,
     max_index_entries: UInt64 = DEFAULT_MAX_INDEX_ENTRIES,
     max_shards: UInt64 = DEFAULT_MAX_SHARDS,
-) raises SafeTensorError -> _OpenedIndex:
+) raises SafeTensorError -> Tuple[_OwnedFile, _ParsedIndex]:
     """Parses an index while retaining its lexical directory anchor."""
     var components = split(index_path)
     var parent = components[0]
@@ -211,13 +175,12 @@ def _open_index_document(
             "index path has no file basename",
         )
 
-    var directory = _open_at(
-        _AT_FDCWD,
+    var directory = _open_path(
         parent,
         _O_RDONLY | _O_NONBLOCK | _O_DIRECTORY | _O_CLOEXEC,
     )
     var index_file = _open_at(
-        directory.handle,
+        directory,
         basename,
         _O_RDONLY | _O_NONBLOCK | _O_CLOEXEC,
     )
@@ -228,20 +191,13 @@ def _open_index_document(
             "index file exceeds the configured byte limit",
         )
     var size = checked_u64_to_int(before.length)
-    var contents: List[UInt8]
-    try:
-        _ = index_file.seek(0, SEEK_SET)
-        contents = index_file.read_bytes(size)
-    except:
-        raise make_error(
-            SafeTensorErrorKind.IO_ERROR,
-            "index file read failed",
-        )
-    if len(contents) != size:
-        raise make_error(
-            SafeTensorErrorKind.IO_ERROR,
-            "index file changed or was truncated while reading",
-        )
+    var contents = _read_owned_exact(
+        index_file,
+        0,
+        size,
+        SafeTensorErrorKind.IO_ERROR,
+        "index file changed or was truncated while reading",
+    )
     var after = _descriptor_state(index_file, SafeTensorErrorKind.IO_ERROR)
     if (
         not _same_identity(before.identity, after.identity)
@@ -252,4 +208,4 @@ def _open_index_document(
             "index file changed while reading",
         )
     var parsed = _parse_index(contents, max_index_entries, max_shards)
-    return _OpenedIndex(directory^, parsed^)
+    return (directory^, parsed^)

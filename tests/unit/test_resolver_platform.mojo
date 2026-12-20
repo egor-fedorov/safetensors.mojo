@@ -6,7 +6,8 @@ from std.tempfile import NamedTemporaryFile
 from std.testing import TestSuite, assert_equal, assert_true
 
 from safetensors.errors import SafeTensorErrorKind
-from safetensors.sharding._file_status import (
+from safetensors.io._descriptor import _open_path
+from safetensors.io._file_status import (
     _darwin_state_from_status,
     _descriptor_state,
 )
@@ -51,7 +52,7 @@ def test_darwin_stat_rejects_symlinks_with_the_index_hint() raises:
 
 
 def test_darwin_stat_rejects_negative_lengths_and_invalid_times() raises:
-    var negative = _darwin_status(UInt16(0o100600), UInt64.MAX)
+    var negative = _darwin_status(UInt16(0o100600), UInt64.max)
     var raised = False
     try:
         _ = _darwin_state_from_status(negative, SafeTensorErrorKind.IO_ERROR)
@@ -78,12 +79,12 @@ def test_native_descriptor_state_matches_public_stat() raises:
     var path = temporary.name.copy()
     var contents = [UInt8(1), 2, 3, 4, 5]
     temporary.write_bytes(contents)
-    temporary.close()
+    temporary^.close()
 
     var public_state = stat(path)
-    var file = open(path, "r")
+    var file = _open_path(path)
     var descriptor_state = _descriptor_state(file, SafeTensorErrorKind.IO_ERROR)
-    file.close()
+    file^.close()
     remove(path)
 
     comptime if CompilationTarget.is_macos():

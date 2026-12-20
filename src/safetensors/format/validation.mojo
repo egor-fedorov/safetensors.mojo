@@ -4,6 +4,7 @@ from std.builtin.sort import sort
 
 from safetensors.errors import SafeTensorError, SafeTensorErrorKind, make_error
 from safetensors.format.checked import (
+    checked_add_u64,
     checked_mul_u64,
     checked_product_u64,
     checked_sub_u64,
@@ -30,6 +31,7 @@ def validate_metadata(
     data_start: UInt64 = 0,
 ) raises SafeTensorError -> SafeTensorMetadata:
     """Validates dtype, shape, byte-size, offset, and coverage invariants."""
+    _ = checked_add_u64(data_start, data_length)
     var seen_names = Dict[String, Bool]()
     var tensors = List[TensorInfo]()
 

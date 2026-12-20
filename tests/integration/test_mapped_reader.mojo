@@ -11,6 +11,7 @@ from safetensors import (
     SafeTensorErrorKind,
     map_safetensors,
 )
+from safetensors.io._descriptor import _open_path
 from safetensors.io.mapped_reader import _ReadOnlyMapping
 
 
@@ -24,7 +25,7 @@ def _temporary_copy(source: String) raises -> String:
     var temporary = NamedTemporaryFile(mode="w", delete=False)
     var temporary_path = temporary.name.copy()
     temporary.write_bytes(Path(source).read_bytes())
-    temporary.close()
+    temporary^.close()
     return temporary_path^
 
 
@@ -188,7 +189,7 @@ def test_missing_and_malformed_files_are_typed() raises:
 
 
 def test_mapping_failure_is_io_error() raises:
-    var device = open("/dev/null", "r")
+    var device = _open_path("/dev/null")
     var raised = False
     try:
         _ = _ReadOnlyMapping(device, 1)
@@ -256,7 +257,7 @@ def test_growth_before_view_is_io_error() raises:
     var appender = open(temporary_path, "a")
     var extra = [UInt8(0)]
     appender.write_all(extra)
-    appender.close()
+    appender^.close()
 
     var raised = False
     try:
@@ -273,7 +274,7 @@ def test_truncation_before_view_is_io_error_without_dereference() raises:
     var mapped = map_safetensors(temporary_path)
 
     var truncator = open(temporary_path, "w")
-    truncator.close()
+    truncator^.close()
     assert_equal(len(Path(temporary_path).read_bytes()), 0)
 
     var raised = False

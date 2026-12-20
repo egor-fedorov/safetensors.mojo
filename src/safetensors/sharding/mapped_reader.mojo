@@ -5,6 +5,7 @@ from std.collections import Dict, List
 from safetensors.errors import SafeTensorError, SafeTensorErrorKind, make_error
 from safetensors.format.checked import checked_u64_to_int
 from safetensors.format.parser import DEFAULT_MAX_HEADER_BYTES
+from safetensors.io._descriptor import _OwnedFile
 from safetensors.io._file import _require_file_length
 from safetensors.io.mapped_reader import MappedSafeTensorFile, _ReadOnlyMapping
 from safetensors.sharding.archive import (
@@ -24,8 +25,7 @@ from safetensors.sharding.resolver import _open_index_document
 
 def _map_scanned_shards(
     scan: _ArchiveScan,
-    directory: FileHandle,
-    anchored: Bool,
+    directory: Optional[_OwnedFile],
     max_header_bytes: UInt64,
     strict: Bool,
 ) raises SafeTensorError -> List[MappedSafeTensorFile]:
@@ -34,7 +34,6 @@ def _map_scanned_shards(
         var opened = _reopen_validated_shard(
             scan.shards[index],
             directory,
-            anchored,
             max_header_bytes,
             strict,
         )
@@ -132,11 +131,9 @@ def map_sharded_safetensors(
 ) raises SafeTensorError -> MappedShardedSafeTensorArchive:
     """Validates and eagerly maps a caller-trusted shard list."""
     var scan = _scan_explicit_paths(paths, max_header_bytes, max_shards, strict)
-    var no_directory = FileHandle()
     var mappings = _map_scanned_shards(
         scan,
-        no_directory,
-        False,
+        None,
         max_header_bytes,
         strict,
     )
@@ -152,20 +149,19 @@ def map_safetensors_index(
     strict: Bool = False,
 ) raises SafeTensorError -> MappedShardedSafeTensorArchive:
     """Validates and eagerly maps an anchored shard index."""
-    var opened_index = _open_index_document(
+    var (directory, parsed) = _open_index_document(
         index_path, max_index_bytes, max_index_entries, max_shards
     )
     var scan = _scan_index_shards(
-        opened_index.directory,
-        opened_index.parsed,
+        directory,
+        parsed,
         max_header_bytes,
         max_shards,
         strict,
     )
     var mappings = _map_scanned_shards(
         scan,
-        opened_index.directory,
-        True,
+        Optional(directory^),
         max_header_bytes,
         strict,
     )

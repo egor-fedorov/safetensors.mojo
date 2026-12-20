@@ -1,42 +1,21 @@
 """Metadata-only local file opening for validated Safetensors readers."""
 
-from std.os import SEEK_SET
-
 from safetensors.errors import SafeTensorError, SafeTensorErrorKind, make_error
 from safetensors.format.checked import checked_add_u64, checked_u64_to_int
-from safetensors.format.model import SafeTensorMetadata
+from safetensors.format.model import SafeTensorMetadata, TensorInfo
 from safetensors.format.parser import DEFAULT_MAX_HEADER_BYTES
+from safetensors.io._descriptor import _read_exact_at
 from safetensors.io._file import (
     _ValidatedFile,
-    _io_error,
     _open_validated_file,
     _require_file_length,
-    _seek,
 )
-
-
-def _read_exact_into[
-    origin: MutOrigin
-](file: FileHandle, destination: Span[UInt8, origin],) raises SafeTensorError:
-    var filled = 0
-    while filled < len(destination):
-        var remaining = len(destination) - filled
-        var count: Int
-        try:
-            count = file.read(destination[filled:])
-        except:
-            raise _io_error("file read failed")
-        if count <= 0:
-            raise _io_error("unexpected EOF while reading tensor data")
-        if count > remaining:
-            raise _io_error("file read returned an invalid byte count")
-        filled += count
 
 
 struct SafeTensorReader(Movable):
     """An owned local file handle paired with validated Safetensors metadata.
 
-    A reader has one shared seek cursor and does not support concurrent reads.
+    Reads use explicit offsets. Concurrent reads on one reader are unsupported.
     """
 
     var _opened: _ValidatedFile
@@ -76,6 +55,13 @@ struct SafeTensorReader(Movable):
                 "destination length does not match the tensor byte length",
             )
 
+        var position = self._checked_position(info)
+        self._read_at(position, destination)
+
+    def _checked_position(
+        self, info: TensorInfo
+    ) raises SafeTensorError -> UInt64:
+        """Check the current file before allocating or filling a buffer."""
         var absolute_begin = checked_add_u64(
             self._opened.metadata.data_start(), info.begin
         )
@@ -87,11 +73,22 @@ struct SafeTensorReader(Movable):
                 SafeTensorErrorKind.INVALID_OFFSETS,
                 "absolute tensor offsets extend beyond the opened file",
             )
-        var seek_position = checked_u64_to_int(absolute_begin)
 
         _require_file_length(self._opened.file, self._opened.file_length)
-        _ = _seek(self._opened.file, seek_position, SEEK_SET)
-        _read_exact_into(self._opened.file, destination)
+        return absolute_begin
+
+    def _read_at[
+        origin: MutOrigin
+    ](
+        self, position: UInt64, destination: Span[UInt8, origin]
+    ) raises SafeTensorError:
+        _read_exact_at(
+            self._opened.file,
+            position,
+            destination,
+            SafeTensorErrorKind.IO_ERROR,
+            "unexpected EOF while reading tensor data",
+        )
         _require_file_length(self._opened.file, self._opened.file_length)
 
     def load_tensor(
@@ -99,9 +96,10 @@ struct SafeTensorReader(Movable):
     ) raises SafeTensorError -> List[UInt8]:
         """Allocates and returns the exact raw wire bytes of one tensor."""
         var info = self._opened.metadata.info(name)
+        var position = self._checked_position(info)
         var size = checked_u64_to_int(info.byte_length)
         var destination = List[UInt8](length=size, fill=0)
-        self.read_tensor_into(name, destination)
+        self._read_at(position, destination)
         return destination^
 
 

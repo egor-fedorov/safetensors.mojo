@@ -3,8 +3,9 @@
 from std.os import remove
 from std.pathlib import Path
 from std.sys import CompilationTarget
-from std.tempfile import TemporaryDirectory
 from std.testing import TestSuite, assert_equal, assert_true
+
+from temp_support import TestDirectory
 
 from safetensors import (
     SafeTensorErrorKind,
@@ -129,7 +130,7 @@ def test_missing_tensor_and_dtype_mismatch_are_typed() raises:
 
 
 def test_every_shard_mapping_is_released_at_scope_exit() raises:
-    with TemporaryDirectory() as temporary:
+    with TestDirectory() as temporary:
         var source = "fixtures/sharded/valid/multiple/"
         var first = temporary + "/shard-a.safetensors"
         var second = temporary + "/shard-b.safetensors"
@@ -149,7 +150,7 @@ def test_every_shard_mapping_is_released_at_scope_exit() raises:
 
 
 def test_unlink_does_not_redirect_existing_shard_mapping() raises:
-    with TemporaryDirectory() as temporary:
+    with TestDirectory() as temporary:
         var source = "fixtures/sharded/valid/multiple/"
         var index_path = temporary + "/model.safetensors.index.json"
         var first = temporary + "/shard-a.safetensors"
@@ -172,7 +173,7 @@ def test_unlink_does_not_redirect_existing_shard_mapping() raises:
 
 
 def test_growth_before_sharded_view_is_io_error() raises:
-    with TemporaryDirectory() as temporary:
+    with TestDirectory() as temporary:
         var source = "fixtures/sharded/valid/multiple/"
         var first = temporary + "/shard-a.safetensors"
         var second = temporary + "/shard-b.safetensors"
@@ -186,7 +187,7 @@ def test_growth_before_sharded_view_is_io_error() raises:
         var appender = open(second, "a")
         var extra = [UInt8(0)]
         appender.write_all(extra)
-        appender.close()
+        appender^.close()
         var raised = False
         try:
             _ = archive.tensor_bytes("beta")

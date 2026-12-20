@@ -6,8 +6,9 @@ from std.collections import Dict, List
 from safetensors.errors import SafeTensorError, SafeTensorErrorKind, make_error
 from safetensors.format.model import SafeTensorMetadata, TensorInfo
 from safetensors.format.parser import DEFAULT_MAX_HEADER_BYTES
+from safetensors.io._descriptor import _OwnedFile, _open_path
 from safetensors.io._file import _ValidatedFile, _validate_open_file
-from safetensors.sharding._file_status import (
+from safetensors.io._file_status import (
     _FileIdentity,
     _descriptor_state,
     _same_identity,
@@ -22,7 +23,6 @@ from safetensors.sharding.model import (
 )
 from safetensors.sharding.resolver import (
     _open_index_shard,
-    _open_trusted_regular,
     _validate_shard_basename,
 )
 
@@ -122,7 +122,7 @@ def _as_sharded_info(info: TensorInfo, shard: String) -> ShardedTensorInfo:
 
 
 def _append_opened_shard(
-    var file: FileHandle,
+    var file: _OwnedFile,
     path: String,
     display_name: String,
     mut shards: List[_ShardSpec],
@@ -258,7 +258,7 @@ def _scan_explicit_paths(
         )
     var shards = List[_ShardSpec]()
     for path in paths:
-        var file = _open_trusted_regular(path)
+        var file = _open_path(path)
         _ = _append_opened_shard(
             file^,
             path,
@@ -302,7 +302,7 @@ def _index_shard_names(
 
 
 def _scan_index_shards(
-    directory: FileHandle,
+    directory: _OwnedFile,
     parsed: _ParsedIndex,
     max_header_bytes: UInt64 = DEFAULT_MAX_HEADER_BYTES,
     max_shards: UInt64 = DEFAULT_MAX_SHARDS,
@@ -333,17 +333,16 @@ def _scan_index_shards(
 
 def _reopen_validated_shard(
     spec: _ShardSpec,
-    directory: FileHandle,
-    anchored: Bool,
+    directory: Optional[_OwnedFile],
     max_header_bytes: UInt64,
     strict: Bool,
 ) raises SafeTensorError -> _ValidatedFile:
     """Reopens and compares one shard with its construction snapshot."""
-    var file: FileHandle
-    if anchored:
-        file = _open_index_shard(directory, spec.path)
+    var file: _OwnedFile
+    if directory:
+        file = _open_index_shard(directory.value(), spec.path)
     else:
-        file = _open_trusted_regular(spec.path)
+        file = _open_path(spec.path)
     var state = _descriptor_state(file, SafeTensorErrorKind.IO_ERROR)
     if (
         not _same_identity(state.identity, spec.identity)
