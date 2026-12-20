@@ -126,8 +126,10 @@ For every raw tensor, validation:
    overlap-free coverage of the complete data section.
 
 The last rule also rejects an unindexed data tail and non-empty data with no
-tensors. Offsets stay relative to the data section; `data_start` records the
-absolute origin supplied by the complete-buffer or local-file parser.
+tensors. Offsets stay relative to the data section. Validation checks that
+the absolute end, `data_start + data_length`, fits in `UInt64` even when
+the caller supplies the origin for an isolated header. Overflow raises
+`ValidationOverflow`.
 
 Public format operations report a typed `SafeTensorErrorKind`. Consumers should
 branch on the kind rather than the contextual message text.

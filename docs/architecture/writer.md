@@ -73,11 +73,17 @@ the destination basename can use the filesystem's full length limit. It
 opens it with the platform's `O_EXCL | O_CLOEXEC` flags, and requests mode
 `0600`. The effective permissions remain subject to the process `umask`.
 
-All planned sections are written with complete-write loops. The temporary file
-is explicitly closed before `rename` atomically replaces the destination
-directory entry. Until that rename succeeds, an existing destination remains
-unchanged. The transaction destructor makes a best-effort attempt to close and
-remove an uncommitted temporary file after a failure.
+The writer checks that the complete layout fits a signed file offset before
+creating the temporary file. It uses `pwrite` at the planned offsets, limits
+each transfer to `INT_MAX` bytes, retries interruptions and advances by the
+actual number of bytes written. A write that makes no progress raises `IoError`.
+
+The transaction consumes the descriptor on close, including when close
+fails. It never retries close on a potentially reused descriptor number.
+Only a successful close allows `rename` to replace the destination. Until
+that rename succeeds, an existing destination remains unchanged. The owner
+cleans up any open descriptor and makes a best-effort attempt to remove the
+temporary file after failure.
 
 The destination's parent directory must already exist. Replacing a symlink
 replaces the symlink entry rather than following its target. Readers that

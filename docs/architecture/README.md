@@ -30,7 +30,7 @@ the supported public API; nested modules remain an implementation detail.
 
 ## Platform boundary
 
-Mojo 1.2.0 builds target `linux-64`, `linux-aarch64`, and `osx-arm64`. The format
+Mojo 1.3.0 builds target `linux-64`, `linux-aarch64`, and `osx-arm64`. The format
 layer is common to all three targets. The I/O layer
 selects operating-system constants and primitives at compile time, while the
 sharding resolver provides Linux and Darwin implementations behind one
@@ -39,7 +39,8 @@ interface.
 
 Each package artifact must be compiled and verified on a runner for its own
 target; the project does not cross-build platform packages. Compiled `.mojoc`
-artifacts require the exact compiler version used to build them. Both
+artifacts require the exact compiler version used to build them. Version
+0.10.0 requires Mojo 1.3.0. Both
 0.9.0 and 0.9.1 require Mojo 1.2.0, 0.8.0 requires Mojo 1.1.0, and 0.7.0
 requires Mojo 1.0.0. The package build, host, and run dependencies pin that
 compiler version exactly. See

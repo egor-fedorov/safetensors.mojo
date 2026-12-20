@@ -173,10 +173,14 @@ var destination = List[UInt8](length=8, fill=0)
 reader.read_tensor_into("values", destination)
 ```
 
-`SafeTensorReader` owns one file handle and is movable but not copyable. Calls
-on one reader share its seek cursor and must not execute concurrently. Opening
-reads only the 8-byte prefix and declared JSON header; tensor data is read only
-by `read_tensor_into()` or `load_tensor()`.
+`SafeTensorReader` owns one file descriptor and is movable but not copyable.
+Use separate readers for concurrent reads. Opening reads only the 8-byte
+prefix and declared JSON header. Only `read_tensor_into()` and `load_tensor()`
+read tensor data.
+
+Single-file readers follow symlinks to regular files. Starting with 0.10.0,
+both buffered and mapped readers reject embedded NUL bytes and non-regular
+files with `IoError`. Opening a FIFO does not wait for a writer.
 
 Readers accept the same leading and trailing JSON whitespace as the reference
 implementation and ignore syntactically valid unknown tensor descriptor fields
@@ -447,9 +451,10 @@ a stable backing file for its entire lifetime.
 
 ## Development
 
-The development toolchain is Mojo 1.2.0 on these native hosts:
+Development builds of safetensors.mojo 0.10.0 require Mojo 1.3.0.
+The [installation example](#usage) tracks the published package.
 
-| Pixi platform | Mojo 1.2 host requirements |
+| Pixi platform | Mojo 1.3 host requirements |
 | --- | --- |
 | `linux-64` | Linux with glibc 2.34 or later, an x86-64-v3 (Haswell-class or newer) CPU, and a C compiler available as the linker |
 | `linux-aarch64` | Linux with glibc 2.34 or later, an ARM64 Neoverse N1-class or newer CPU, and a C compiler available as the linker |
@@ -460,8 +465,8 @@ These match Mojo's supported native platforms. See the upstream
 for the complete host requirements. Pixi installs the exact compiler version
 and the Python-only development dependencies used to generate reference
 fixtures. The generated `.mojoc` package is compiler-version-specific and must
-be consumed with Mojo 1.2.0. Release builds and tests must run natively for each
-package platform; cross-building is unsupported.
+be consumed with Mojo 1.3.0. Build and test releases on a native host for
+each package platform.
 
 The repository is organized by responsibility:
 
