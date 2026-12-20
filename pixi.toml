@@ -18,7 +18,8 @@ license-file = "LICENSE"
 readme = "README.md"
 
 [package.build]
-backend = { name = "pixi-build-mojo", version = "0.2.*" }
+# 0.2.10 adds a second compiler pin and packages Crashpad state from the host.
+backend = { name = "pixi-build-mojo", version = "==0.2.8" }
 
 [package.build.config.pkg]
 name = "safetensors"
