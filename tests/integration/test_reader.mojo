@@ -1,13 +1,17 @@
 """Buffered local-reader integration tests."""
 
-from std.os import remove
+from std.ffi import c_int, external_call
+from std.os import remove, symlink
 from std.pathlib import Path
 from std.tempfile import NamedTemporaryFile
 from std.testing import TestSuite, assert_equal, assert_true
 
+from temp_support import TestDirectory
+
 from safetensors import (
     SafeDType,
     SafeTensorErrorKind,
+    map_safetensors,
     open_safetensors,
 )
 
@@ -30,6 +34,49 @@ def _assert_open_error(
         raised = True
         assert_equal(error.kind, expected)
     assert_true(raised)
+
+
+def _assert_both_readers_reject(path: String) raises:
+    _assert_open_error(path, SafeTensorErrorKind.IO_ERROR)
+    var raised = False
+    try:
+        _ = map_safetensors(path)
+    except error:
+        raised = True
+        assert_equal(error.kind, SafeTensorErrorKind.IO_ERROR)
+    assert_true(raised)
+
+
+def test_single_file_readers_reject_embedded_nul() raises:
+    var path = _fixture("valid", "reference_f32")
+    _assert_both_readers_reject(path + "\x00.ignored")
+
+
+def test_single_file_readers_reject_non_regular_files() raises:
+    with TestDirectory() as parent:
+        _assert_both_readers_reject(parent)
+        var fifo = parent + "/pipe.safetensors"
+        assert_equal(
+            external_call["mkfifo", c_int](
+                fifo.as_c_string_span(), c_int(0o600)
+            ),
+            0,
+        )
+        _assert_both_readers_reject(fifo)
+        remove(fifo)
+
+
+def test_single_file_readers_follow_trusted_symlinks() raises:
+    with TestDirectory() as parent:
+        var target = _fixture("valid", "reference_f32")
+        var link = parent + "/link.safetensors"
+        Path(parent + "/archive").write_bytes(Path(target).read_bytes())
+        symlink("archive", link)
+        var reader = open_safetensors(link)
+        var mapped = map_safetensors(link)
+        assert_equal(
+            reader.load_tensor("weights"), List(mapped.tensor_bytes("weights"))
+        )
 
 
 def test_metadata_only_opening() raises:
@@ -196,6 +243,14 @@ def test_post_open_truncation_is_io_error() raises:
     var truncator = open(temporary_path, "w")
     truncator.close()
     assert_equal(len(Path(temporary_path).read_bytes()), 0)
+
+    var load_failed = False
+    try:
+        _ = reader.load_tensor("weights")
+    except error:
+        load_failed = True
+        assert_equal(error.kind, SafeTensorErrorKind.IO_ERROR)
+    assert_true(load_failed)
 
     var destination = List[UInt8](length=16, fill=0)
     var raised = False

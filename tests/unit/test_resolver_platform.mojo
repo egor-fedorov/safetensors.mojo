@@ -6,7 +6,7 @@ from std.tempfile import NamedTemporaryFile
 from std.testing import TestSuite, assert_equal, assert_true
 
 from safetensors.errors import SafeTensorErrorKind
-from safetensors.sharding._file_status import (
+from safetensors.io._file_status import (
     _darwin_state_from_status,
     _descriptor_state,
 )

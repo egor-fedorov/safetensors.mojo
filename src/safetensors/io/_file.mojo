@@ -14,6 +14,7 @@ from safetensors.format.parser import (
     decode_header_length,
     parse_metadata_from_header,
 )
+from safetensors.io._descriptor import _open_trusted_regular
 
 
 def _io_error(message: String) -> SafeTensorError:
@@ -146,9 +147,5 @@ def _open_validated_file(
     strict: Bool = False,
 ) raises SafeTensorError -> _ValidatedFile:
     """Opens one descriptor and validates metadata read from that descriptor."""
-    var file: FileHandle
-    try:
-        file = open(path, "r")
-    except:
-        raise _io_error("file open failed")
+    var file = _open_trusted_regular(path)
     return _validate_open_file(file^, max_header_bytes, strict)

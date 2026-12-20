@@ -1,4 +1,4 @@
-"""Platform file-identity queries for safe sharded archive resolution."""
+"""Platform file-identity queries for local archive files."""
 
 from std.ffi import c_int, external_call
 from std.stat import S_ISLNK, S_ISREG

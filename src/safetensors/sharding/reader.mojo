@@ -3,7 +3,6 @@
 from std.collections import Dict, List
 
 from safetensors.errors import SafeTensorError, SafeTensorErrorKind, make_error
-from safetensors.format.checked import checked_u64_to_int
 from safetensors.format.parser import DEFAULT_MAX_HEADER_BYTES
 from safetensors.io.reader import SafeTensorReader
 from safetensors.sharding.archive import (
@@ -93,12 +92,9 @@ struct ShardedSafeTensorReader(Movable):
         mut self, name: String
     ) raises SafeTensorError -> List[UInt8]:
         """Allocates and returns the exact raw wire bytes of one tensor."""
-        var info = self._scan.metadata.info(name)
-        var destination = List[UInt8](
-            length=checked_u64_to_int(info.byte_length), fill=0
-        )
-        self.read_tensor_into(name, destination)
-        return destination^
+        var shard_index = self._route(name)
+        self._activate(shard_index)
+        return self._active[0].load_tensor(name)
 
 
 def open_sharded_safetensors(

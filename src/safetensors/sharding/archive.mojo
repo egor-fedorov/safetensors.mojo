@@ -6,8 +6,9 @@ from std.collections import Dict, List
 from safetensors.errors import SafeTensorError, SafeTensorErrorKind, make_error
 from safetensors.format.model import SafeTensorMetadata, TensorInfo
 from safetensors.format.parser import DEFAULT_MAX_HEADER_BYTES
+from safetensors.io._descriptor import _open_trusted_regular
 from safetensors.io._file import _ValidatedFile, _validate_open_file
-from safetensors.sharding._file_status import (
+from safetensors.io._file_status import (
     _FileIdentity,
     _descriptor_state,
     _same_identity,
@@ -22,7 +23,6 @@ from safetensors.sharding.model import (
 )
 from safetensors.sharding.resolver import (
     _open_index_shard,
-    _open_trusted_regular,
     _validate_shard_basename,
 )
 
