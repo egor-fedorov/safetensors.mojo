@@ -73,42 +73,41 @@ planned work belongs in
 
 ## Usage
 
-Version 0.9.1 supports Mojo 1.2.0 on `linux-64`, `linux-aarch64`, and `osx-arm64`.
-Install it with Pixi from the [modular-community channel](https://prefix.dev/channels/modular-community/packages/safetensors-mojo).
+[safetensors.mojo 0.10.0](https://github.com/egor-fedorov/safetensors.mojo/releases/tag/v0.10.0)
+requires Mojo 1.3.0 on `linux-64`, `linux-aarch64`, and `osx-arm64`.
+To install it from [modular-community](https://prefix.dev/channels/modular-community/packages/safetensors-mojo),
+save the following as `pixi.toml` in an empty directory.
 
 ```toml
 [workspace]
 name = "safetensors-quickstart"
 channels = [
-  "https://prefix.dev/modular-community",
+  "https://repo.prefix.dev/modular-community",
   "https://conda.modular.com/max",
   "conda-forge",
 ]
 platforms = ["linux-64", "linux-aarch64", "osx-arm64"]
 
 [dependencies]
-safetensors-mojo = "==0.9.1"
-mojo-compiler = "==1.2.0"
+safetensors-mojo = "==0.10.0"
+mojo-compiler = "==1.3.0"
 ```
 
-For an older compiler, use the matching package version from the same channel.
+Compiled `.mojoc` packages require the exact compiler version used to build
+them. Pin both dependencies to a matching pair from the same row.
 
 | safetensors.mojo | Required Mojo compiler |
 | --- | --- |
+| 0.10.0 | `==1.3.0` |
 | 0.9.1, 0.9.0 | `==1.2.0` |
 | 0.8.0 | `==1.1.0` |
 | 0.7.0 | `==1.0.0` |
 
-The installed Mojo package is imported as `safetensors`. These are native
-artifacts: select the platform matching the host rather than cross-building one
-target on another. Compiled `.mojoc` packages require the exact compiler version
-used to build them; a 0.8.0 artifact cannot be reused with Mojo 1.2.0. Always
-pin the matching compiler, even if a channel's dependency metadata permits a
-broader range.
+Import the package as `safetensors`. Pixi selects the native build for your host.
 
 ### Quickstart
 
-In an empty Pixi workspace with the dependencies above, save this program as
+In the same directory as `pixi.toml`, save this program as
 `quickstart.mojo` and run `pixi run mojo run quickstart.mojo`. It writes two F32
 values to `quickstart.safetensors`, maps the file, and prints `1.0 -2.0`.
 
